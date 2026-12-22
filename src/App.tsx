@@ -1,189 +1,556 @@
+
 import { useMemo, useRef, useState } from 'react'
 import {
-  ArrowRight, Check, FileImage, FileText, Layers3, Minus, Plus,
-  Printer, ShieldCheck, Upload, X
+  ArrowLeft, ArrowRight, Check, FileText,
+  Image as ImageIcon, Layers, Printer,
+  UploadCloud, X, Minus, Plus, CreditCard
 } from 'lucide-react'
 
-type PrintMode = 'bw' | 'colour' | 'glossy'
+type Mode = 'bw' | 'colour'
 type Finish = 'none' | 'lamination' | 'spiral'
 
-const rates: Record<PrintMode, number> = { bw: 2, colour: 10, glossy: 20 }
-const money = (value: number) =>
+const rates: Record<Mode, number> = {
+  bw: 2,
+  colour: 10
+}
+
+const money = (n: number) =>
   new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(value)
+    maximumFractionDigits: 0
+  }).format(n)
 
 export default function App() {
-  const inputRef = useRef<HTMLInputElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
   const [file, setFile] = useState<File | null>(null)
-  const [pages, setPages] = useState(10)
+  const [step, setStep] = useState(0)
+  const [mode, setMode] = useState<Mode>('bw')
+  const [sides, setSides] = useState<'single' | 'double'>('single')
+  const [pages, setPages] = useState(1)
   const [copies, setCopies] = useState(1)
-  const [mode, setMode] = useState<PrintMode>('bw')
-  const [doubleSided, setDoubleSided] = useState(false)
   const [finish, setFinish] = useState<Finish>('none')
-  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
 
   const total = useMemo(() => {
-    const print = pages * copies * rates[mode]
-    const finishing = finish === 'lamination' ? 20 : finish === 'spiral' ? 25 : 0
-    return print + finishing
+    const printCost = pages * copies * rates[mode]
+
+    const finishingCost =
+      finish === 'lamination' ? 20 * copies :
+      finish === 'spiral' ? 25 * copies : 0
+
+    return printCost + finishingCost
   }, [pages, copies, mode, finish])
 
-  const chooseFile = (picked?: File) => {
+  const pickFile = (picked?: File) => {
     if (!picked) return
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
-    if (!allowed.includes(picked.type)) {
-      setMessage('Choose a PDF, JPG, PNG, or WEBP file.')
+
+    const validTypes = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ]
+
+    if (!validTypes.includes(picked.type)) {
+      setError('Please upload PDF, JPG, PNG or WEBP.')
       return
     }
+
     if (picked.size > 20 * 1024 * 1024) {
-      setMessage('File size must be 20 MB or less.')
+      setError('File must be smaller than 20 MB.')
       return
     }
+
     setFile(picked)
-    setMessage('')
+    setError('')
   }
 
-  const updateCount = (setter: (value: number) => void, current: number, delta: number, max = 999) =>
-    setter(Math.min(max, Math.max(1, current + delta)))
+  const next = () => {
+    if (step === 0 && !file) {
+      setError('Please select a document first.')
+      return
+    }
+
+    setError('')
+    setStep(s => Math.min(3, s + 1))
+  }
+
+  const back = () => {
+    setError('')
+    setStep(s => Math.max(0, s - 1))
+  }
+
+  const updateCount = (
+    setter: (v: number) => void,
+    value: number,
+    delta: number,
+    max = 999
+  ) => {
+    setter(Math.max(1, Math.min(max, value + delta)))
+  }
 
   return (
-    <main className="app">
-      <header className="header">
-        <a className="wordmark" href="#" aria-label="PrintEase">
-          <span className="logo-icon"><Printer size={17} strokeWidth={1.8} /></span>
-          <span>print<span>ease</span></span>
+    <main className="site-shell">
+
+      <header className="topbar">
+        <a className="brand" href="#">
+          <span className="brand-icon">
+            <Printer size={19}/>
+          </span>
+          <span>Photocopy</span>
         </a>
-        <div className="header-meta"><span className="live-dot" /> PRINT ORDER</div>
+
+        <span className="top-note">
+          <i/> ONLINE PRINT ORDER
+        </span>
       </header>
 
-      <section className="intro">
-        <div>
-          <p className="kicker">PRINT DESK / ONLINE ORDER</p>
-          <h1>Good prints.<br /><span>Less waiting.</span></h1>
+      <section className="hero">
+        <div className="hero-copy">
+          <span className="eyebrow">DOCUMENT PRINTING</span>
+          <h1>
+            Your documents.<br/>
+            <em>Print-ready.</em>
+          </h1>
         </div>
-        <p className="intro-note">Set your print preferences and get an estimate before you reach the counter.</p>
+
+        <div className="hero-art">
+          <div className="paper paper-back"/>
+          <div className="paper paper-front">
+            <span/><span/><span/><b/>
+          </div>
+          <div className="art-orbit">
+            <Printer size={27}/>
+          </div>
+        </div>
       </section>
 
-      <section className="workspace" aria-label="Print order form">
-        <div className="form-area">
-          <section className="panel file-panel">
-            <div className="panel-heading">
-              <div><span className="step">01</span><h2>Your file</h2></div>
-              <span className="subtle">PDF or image</span>
+      <div className="progress-wrap">
+        {['Upload', 'Print setup', 'Finishing', 'Summary'].map(
+          (label, i) => (
+            <div
+              className={`progress-step ${step >= i ? 'active' : ''}`}
+              key={label}
+            >
+              <span>
+                {step > i ? <Check size={14}/> : i + 1}
+              </span>
+              <small>{label}</small>
             </div>
+          )
+        )}
+      </div>
+
+      <section className="order-card">
+
+        {/* STEP 1: UPLOAD */}
+
+        {step === 0 && (
+          <div className="step-content">
+
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">STEP 01</span>
+                <h2>Upload your document</h2>
+              </div>
+              <FileText className="heading-icon"/>
+            </div>
+
+            <p className="supporting">
+              Select the file you want to print.
+            </p>
 
             {!file ? (
-              <button className="dropzone" onClick={() => inputRef.current?.click()}
+              <button
+                className="upload-zone"
+                onClick={() => fileInput.current?.click()}
                 onDragOver={e => e.preventDefault()}
-                onDrop={e => { e.preventDefault(); chooseFile(e.dataTransfer.files?.[0]) }}>
-                <span className="upload-mark"><Upload size={19} strokeWidth={1.8} /></span>
-                <span className="drop-title">Choose a file <span>or drop it here</span></span>
-                <span className="drop-caption">PDF, JPG, PNG, WEBP · Up to 20 MB</span>
+                onDrop={e => {
+                  e.preventDefault()
+                  pickFile(e.dataTransfer.files[0])
+                }}
+              >
+                <span className="upload-icon">
+                  <UploadCloud size={27}/>
+                </span>
+
+                <strong>Choose a file to upload</strong>
+                <span>or drag and drop it here</span>
+
+                <small>
+                  PDF, JPG, PNG, WEBP · Maximum 20 MB
+                </small>
               </button>
             ) : (
-              <div className="selected-file">
-                <span className="file-type">{file.type === 'application/pdf' ? <FileText size={19} /> : <FileImage size={19} />}</span>
-                <span className="file-details"><strong>{file.name}</strong><small>{(file.size / 1024 / 1024).toFixed(2)} MB</small></span>
-                <button className="remove-file" aria-label="Remove file" onClick={() => setFile(null)}><X size={17} /></button>
+              <div className="file-row">
+                <span className="file-icon">
+                  {file.type === 'application/pdf'
+                    ? <FileText/>
+                    : <ImageIcon/>
+                  }
+                </span>
+
+                <div className="file-meta">
+                  <strong>{file.name}</strong>
+                  <small>
+                    {(file.size / 1024 / 1024).toFixed(2)} MB
+                  </small>
+                </div>
+
+                <button
+                  className="icon-button"
+                  onClick={() => setFile(null)}
+                  aria-label="Remove file"
+                >
+                  <X size={18}/>
+                </button>
               </div>
             )}
-            <input ref={inputRef} hidden type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-              onChange={e => chooseFile(e.target.files?.[0])} />
-          </section>
 
-          <section className="panel">
-            <div className="panel-heading">
-              <div><span className="step">02</span><h2>Print settings</h2></div>
+            <input
+              ref={fileInput}
+              hidden
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp"
+              onChange={e => pickFile(e.target.files?.[0])}
+            />
+          </div>
+        )}
+
+        {/* STEP 2: PRINT SETTINGS */}
+
+        {step === 1 && (
+          <div className="step-content">
+
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">STEP 02</span>
+                <h2>Choose print settings</h2>
+              </div>
+              <Layers className="heading-icon"/>
             </div>
 
-            <div className="field-label">PRINT QUALITY</div>
-            <div className="mode-grid">
-              <button className={`mode-card ${mode === 'bw' ? 'chosen' : ''}`} onClick={() => setMode('bw')}>
-                <span className="mode-swatch swatch-bw">B/W</span>
-                <span className="mode-info"><strong>Black & white</strong><small>₹2 <i>/ side</i></small></span>
-                <span className="radio">{mode === 'bw' && <span />}</span>
+            <p className="supporting">
+              Choose how your document should be printed.
+            </p>
+
+            <label className="field-title">PRINT COLOUR</label>
+
+            <div className="choice-grid two">
+
+              <button
+                className={`choice-card ${mode === 'bw' ? 'selected' : ''}`}
+                onClick={() => setMode('bw')}
+              >
+                <span className="choice-symbol monochrome">B/W</span>
+                <span>
+                  <b>Black & white</b>
+                  <small>₹2 per page</small>
+                </span>
+                <i className="radio-dot"/>
               </button>
-              <button className={`mode-card ${mode === 'colour' ? 'chosen' : ''}`} onClick={() => setMode('colour')}>
-                <span className="mode-swatch swatch-colour"><i /><i /><i /></span>
-                <span className="mode-info"><strong>Colour</strong><small>₹10 <i>/ side</i></small></span>
-                <span className="radio">{mode === 'colour' && <span />}</span>
+
+              <button
+                className={`choice-card ${mode === 'colour' ? 'selected' : ''}`}
+                onClick={() => setMode('colour')}
+              >
+                <span className="choice-symbol colour-symbol">
+                  <i/><i/><i/>
+                </span>
+                <span>
+                  <b>Colour</b>
+                  <small>₹10 per page</small>
+                </span>
+                <i className="radio-dot"/>
               </button>
-              <button className={`mode-card ${mode === 'glossy' ? 'chosen' : ''}`} onClick={() => setMode('glossy')}>
-                <span className="mode-swatch swatch-glossy"><Layers3 size={18} /></span>
-                <span className="mode-info"><strong>Glossy</strong><small>₹20 <i>/ side</i></small></span>
-                <span className="radio">{mode === 'glossy' && <span />}</span>
-              </button>
+
             </div>
 
-            <div className="hairline" />
-            <div className="count-grid">
-              <div className="count-field">
-                <span className="field-label">PAGES</span>
-                <div className="counter">
-                  <button aria-label="Remove one page" onClick={() => updateCount(setPages, pages, -1)}><Minus size={14} /></button>
-                  <input aria-label="Number of pages" type="number" min="1" value={pages}
-                    onChange={e => setPages(Math.max(1, Math.min(999, Number(e.target.value) || 1)))} />
-                  <button aria-label="Add one page" onClick={() => updateCount(setPages, pages, 1)}><Plus size={14} /></button>
+            <label className="field-title spaced">PRINT SIDES</label>
+
+            <div className="choice-grid two">
+
+              <button
+                className={`choice-card ${sides === 'single' ? 'selected' : ''}`}
+                onClick={() => setSides('single')}
+              >
+                <span className="side-icon">1</span>
+                <span>
+                  <b>Single-sided</b>
+                  <small>Print on one side</small>
+                </span>
+                <i className="radio-dot"/>
+              </button>
+
+              <button
+                className={`choice-card ${sides === 'double' ? 'selected' : ''}`}
+                onClick={() => setSides('double')}
+              >
+                <span className="side-icon double">2</span>
+                <span>
+                  <b>Double-sided</b>
+                  <small>Print on both sides</small>
+                </span>
+                <i className="radio-dot"/>
+              </button>
+
+            </div>
+
+            <div className="number-fields">
+
+              <div>
+                <label className="field-title">
+                  NUMBER OF PAGES
+                </label>
+
+                <div className="stepper">
+                  <button
+                    onClick={() => updateCount(setPages, pages, -1)}
+                    aria-label="Decrease pages"
+                  >
+                    <Minus size={15}/>
+                  </button>
+
+                  <strong>{pages}</strong>
+
+                  <button
+                    onClick={() => updateCount(setPages, pages, 1)}
+                    aria-label="Increase pages"
+                  >
+                    <Plus size={15}/>
+                  </button>
                 </div>
               </div>
-              <div className="count-field">
-                <span className="field-label">COPIES</span>
-                <div className="counter">
-                  <button aria-label="Remove one copy" onClick={() => updateCount(setCopies, copies, -1)}><Minus size={14} /></button>
-                  <input aria-label="Number of copies" type="number" min="1" value={copies}
-                    onChange={e => setCopies(Math.max(1, Math.min(99, Number(e.target.value) || 1)))} />
-                  <button aria-label="Add one copy" onClick={() => updateCount(setCopies, copies, 1, 99)}><Plus size={14} /></button>
+
+              <div>
+                <label className="field-title">COPIES</label>
+
+                <div className="stepper">
+                  <button
+                    onClick={() => updateCount(setCopies, copies, -1, 99)}
+                    aria-label="Decrease copies"
+                  >
+                    <Minus size={15}/>
+                  </button>
+
+                  <strong>{copies}</strong>
+
+                  <button
+                    onClick={() => updateCount(setCopies, copies, 1, 99)}
+                    aria-label="Increase copies"
+                  >
+                    <Plus size={15}/>
+                  </button>
                 </div>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3: FINISHING */}
+
+        {step === 2 && (
+          <div className="step-content">
+
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">STEP 03</span>
+                <h2>Finishing options</h2>
+              </div>
+              <Layers className="heading-icon"/>
+            </div>
+
+            <p className="supporting">
+              Select an additional finishing service.
+            </p>
+
+            <div className="finish-options">
+
+              <button
+                className={`finish-option ${finish === 'none' ? 'selected' : ''}`}
+                onClick={() => setFinish('none')}
+              >
+                <span className="finish-illustration">—</span>
+                <span>
+                  <b>No finishing</b>
+                  <small>Standard printout</small>
+                </span>
+                <strong>₹0</strong>
+              </button>
+
+              {pages === 1 ? (
+                <button
+                  className={`finish-option ${finish === 'lamination' ? 'selected' : ''}`}
+                  onClick={() => setFinish('lamination')}
+                >
+                  <span className="finish-illustration">
+                    <Layers size={22}/>
+                  </span>
+                  <span>
+                    <b>Lamination</b>
+                    <small>For a single-page document</small>
+                  </span>
+                  <strong>₹20</strong>
+                </button>
+              ) : (
+                <button
+                  className={`finish-option ${finish === 'spiral' ? 'selected' : ''}`}
+                  onClick={() => setFinish('spiral')}
+                >
+                  <span className="finish-illustration">▤</span>
+                  <span>
+                    <b>Spiral binding</b>
+                    <small>For multi-page documents</small>
+                  </span>
+                  <strong>₹25</strong>
+                </button>
+              )}
+
+            </div>
+
+            <p className="note">
+              Finishing charges are applied per copy.
+            </p>
+          </div>
+        )}
+
+        {/* STEP 4: BILL */}
+
+        {step === 3 && (
+          <div className="step-content">
+
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">STEP 04</span>
+                <h2>Review your order</h2>
+              </div>
+              <Check className="heading-icon"/>
+            </div>
+
+            <p className="supporting">
+              Check your order and estimated bill.
+            </p>
+
+            <div className="summary-file">
+              <FileText/>
+
+              <div>
+                <b>{file?.name}</b>
+                <small>
+                  {file
+                    ? (file.size / 1024 / 1024).toFixed(2) + ' MB'
+                    : ''
+                  }
+                </small>
               </div>
             </div>
 
-            <button className="duplex" role="switch" aria-checked={doubleSided} onClick={() => setDoubleSided(v => !v)}>
-              <span><strong>Print on both sides</strong><small>Duplex printing</small></span>
-              <span className={`switch ${doubleSided ? 'switch-on' : ''}`}><i /></span>
+            <div className="summary-lines">
+
+              <div>
+                <span>Print type</span>
+                <b>
+                  {mode === 'bw' ? 'Black & white' : 'Colour'}
+                </b>
+              </div>
+
+              <div>
+                <span>Print sides</span>
+                <b>
+                  {sides === 'single'
+                    ? 'Single-sided'
+                    : 'Double-sided'
+                  }
+                </b>
+              </div>
+
+              <div>
+                <span>Pages × copies</span>
+                <b>{pages} × {copies}</b>
+              </div>
+
+              <div>
+                <span>Finishing</span>
+                <b>
+                  {finish === 'none'
+                    ? 'None'
+                    : finish === 'lamination'
+                    ? 'Lamination'
+                    : 'Spiral binding'
+                  }
+                </b>
+              </div>
+
+            </div>
+
+            <div className="bill-total">
+              <span>Estimated total</span>
+              <strong>{money(total)}</strong>
+            </div>
+
+            <p className="note">
+              This is a demo estimate. No payment is collected
+              and no document is sent to the shop yet.
+            </p>
+
+            <button className="payment-placeholder" disabled>
+              <CreditCard size={17}/>
+              Payment integration not connected
             </button>
 
-            <div className="hairline" />
-            <div className="field-label">FINISHING</div>
-            <div className="finish-grid">
-              <button className={`finish-card ${finish === 'none' ? 'finish-active' : ''}`} onClick={() => setFinish('none')}>
-                <span className="finish-name">None</span><strong>₹0</strong>{finish === 'none' && <Check size={14} />}
+          </div>
+        )}
+
+        {error && (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="card-actions">
+
+          {step > 0
+            ? (
+              <button className="back-button" onClick={back}>
+                <ArrowLeft size={16}/> Back
               </button>
-              <button className={`finish-card ${finish === 'lamination' ? 'finish-active' : ''}`} onClick={() => setFinish('lamination')}>
-                <span className="finish-name">Lamination</span><strong>+₹20</strong>{finish === 'lamination' && <Check size={14} />}
-              </button>
-              <button className={`finish-card ${finish === 'spiral' ? 'finish-active' : ''}`} onClick={() => setFinish('spiral')}>
-                <span className="finish-name">Spiral</span><strong>+₹25</strong>{finish === 'spiral' && <Check size={14} />}
-              </button>
-            </div>
-          </section>
+            )
+            : <span/>
+          }
+
+          {step < 3 ? (
+            <button className="next-button" onClick={next}>
+              Continue <ArrowRight size={16}/>
+            </button>
+          ) : (
+            <button
+              className="next-button"
+              onClick={() => {
+                setStep(0)
+                setFile(null)
+                setPages(1)
+                setCopies(1)
+                setMode('bw')
+                setSides('single')
+                setFinish('none')
+              }}
+            >
+              New order <ArrowRight size={16}/>
+            </button>
+          )}
+
         </div>
 
-        <aside className="estimate">
-          <div className="estimate-head"><span>ORDER ESTIMATE</span><span className="estimate-indicator">LIVE</span></div>
-          <div className="amount">{money(total)}</div>
-          <p className="amount-caption">Estimated total</p>
-          <div className="estimate-rule" />
-          <div className="estimate-row"><span>Print type</span><strong>{mode === 'bw' ? 'Black & white' : mode === 'colour' ? 'Colour' : 'Glossy'}</strong></div>
-          <div className="estimate-row"><span>Pages × copies</span><strong>{pages} × {copies}</strong></div>
-          <div className="estimate-row"><span>Print sides</span><strong>{doubleSided ? 'Double-sided' : 'Single-sided'}</strong></div>
-          <div className="estimate-row"><span>Finishing</span><strong>{finish === 'none' ? 'None' : finish === 'lamination' ? 'Lamination' : 'Spiral binding'}</strong></div>
-          <div className="estimate-rule" />
-          <div className="estimate-total"><span>Total</span><strong>{money(total)}</strong></div>
-          <button className="continue-button" onClick={() => setMessage('Online ordering is not connected yet. Your settings are ready for the shop workflow.')}>
-            Continue <ArrowRight size={16} />
-          </button>
-          {message && <p className="inline-message" role="status">{message}</p>}
-          <p className="estimate-foot"><ShieldCheck size={14} /> No payment is taken on this page.</p>
-        </aside>
       </section>
 
-      <footer className="footer">
-        <span className="footer-brand">print<span>ease</span></span>
-        <span>Simple printing, made convenient.</span>
+      <footer>
+        <span className="footer-brand">Photocopy</span>
+        <span>Print order interface</span>
       </footer>
+
     </main>
   )
 }
