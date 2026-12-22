@@ -22,7 +22,6 @@ import { renderAsync } from 'docx-preview'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
-
 type Mode = 'bw' | 'colour'
 type Finish = 'none' | 'lamination' | 'spiral'
 
@@ -45,35 +44,21 @@ async function detectPages(file: File): Promise<number> {
   const extension = getExtension(file)
   const buffer = await file.arrayBuffer()
 
-  // PDF: read the actual page count.
+  // PDF: Detect the actual number of pages.
   if (extension === 'pdf') {
-    // @ts-ignore - PDF.js is loaded from a CDN; no npm install required.
-    const pdfjs = await import(
-      /* @vite-ignore */
-      'https://esm.sh/pdfjs-dist@4.10.38/build/pdf.mjs'
-    )
-
-    pdfjs.GlobalWorkerOptions.workerSrc =
-      'https://esm.sh/pdfjs-dist@4.10.38/build/pdf.worker.mjs'
-
-    const pdf = await pdfjs.getDocument({
+    const pdf = await pdfjsLib.getDocument({
       data: new Uint8Array(buffer)
     }).promise
 
-    const count = pdf.numPages
-    await pdf.destroy()
-
-    return Math.max(1, count)
+    try {
+      return pdf.numPages
+    } finally {
+      await pdf.destroy()
+    }
   }
 
-  // DOCX: render the document in the browser and count rendered pages.
+  // DOCX: Estimate pages using browser rendering.
   if (extension === 'docx') {
-    // @ts-ignore - docx-preview is loaded from a CDN; no npm install required.
-    const docxPreview = await import(
-      /* @vite-ignore */
-      'https://esm.sh/docx-preview@0.3.6'
-    )
-
     const container = document.createElement('div')
 
     container.style.position = 'fixed'
@@ -86,7 +71,7 @@ async function detectPages(file: File): Promise<number> {
     document.body.appendChild(container)
 
     try {
-      await docxPreview.renderAsync(
+      await renderAsync(
         buffer,
         container,
         undefined,
@@ -98,11 +83,15 @@ async function detectPages(file: File): Promise<number> {
         }
       )
 
-      const renderedPages = container.querySelectorAll(
+      const count = container.querySelectorAll(
         'section.docx'
       ).length
 
-      return Math.max(1, renderedPages)
+      if (count < 1) {
+        throw new Error('Could not detect DOCX pages')
+      }
+
+      return count
     } finally {
       container.remove()
     }
@@ -187,7 +176,6 @@ export default function App() {
     try {
       const detectedCount = await detectPages(picked)
 
-      // Ignore an older upload if the user selected another file.
       if (currentRequest !== uploadRequest.current) return
 
       setFile(picked)
@@ -198,7 +186,9 @@ export default function App() {
           'DOCX page count is based on browser rendering. Final pagination may vary.'
         )
       } else if (extension === 'pdf') {
-        setPageNote('PDF page count detected from the original file.')
+        setPageNote(
+          'PDF page count detected from the original file.'
+        )
       } else {
         setPageNote('Image file counted as one page.')
       }
