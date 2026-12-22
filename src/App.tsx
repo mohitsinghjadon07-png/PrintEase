@@ -16,6 +16,13 @@ import {
   LoaderCircle
 } from 'lucide-react'
 
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { renderAsync } from 'docx-preview'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+
+
 type Mode = 'bw' | 'colour'
 type Finish = 'none' | 'lamination' | 'spiral'
 
