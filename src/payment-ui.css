@@ -1,5 +1,8 @@
 
-/* Animated step transitions */
+/* --------------------------------
+   Step transitions
+-------------------------------- */
+
 .step-enter {
   animation: stepEnter 320ms cubic-bezier(.2, .75, .25, 1) both;
 }
@@ -27,7 +30,10 @@
   transform: scale(1.08);
 }
 
-/* Payment card */
+/* --------------------------------
+   Payment card flip
+-------------------------------- */
+
 .payment-card-wrap {
   width: 100%;
   max-width: 390px;
@@ -174,7 +180,10 @@
   cursor: pointer;
 }
 
-/* UPI details */
+/* --------------------------------
+   UPI information
+-------------------------------- */
+
 .upi-details {
   display: flex;
   align-items: center;
@@ -248,7 +257,12 @@
   line-height: 1.65;
 }
 
+/* --------------------------------
+   Transaction input
+-------------------------------- */
+
 .transaction-label {
+  display: block;
   margin-top: 18px;
 }
 
@@ -275,6 +289,10 @@
   color: #96a4b5;
 }
 
+/* --------------------------------
+   Slide to confirm
+-------------------------------- */
+
 .payment-slider-block {
   margin-top: 22px;
   padding: 15px;
@@ -287,6 +305,7 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
+  margin-bottom: 15px;
   color: #26384b;
   font-size: 11px;
   font-weight: 700;
@@ -294,25 +313,97 @@
 
 .payment-slider-label span:last-child {
   color: #477fb8;
-  font-variant-numeric: tabular-nums;
+  font-size: 9px;
+  letter-spacing: 1px;
 }
 
-.payment-slider {
-  display: block;
+.slide-confirm {
+  position: relative;
   width: 100%;
-  margin: 18px 0 10px;
-  accent-color: #477fb8;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #d3dfeb;
+  border-radius: 9px;
+  background: #e9eff5;
+  touch-action: pan-y;
+  user-select: none;
   cursor: grab;
 }
 
-.payment-slider:active {
+.slide-confirm:active {
   cursor: grabbing;
 }
 
-.payment-slider-block p {
-  margin: 0;
+.slide-confirm:focus-visible {
+  outline: 3px solid #6097d4;
+  outline-offset: 3px;
+}
+
+.slide-confirm.is-disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.slide-confirm.is-completed {
+  background: #244b3a;
+  border-color: #3d7258;
+  cursor: default;
+}
+
+.slide-confirm-progress {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: #d4e4f5;
+  pointer-events: none;
+}
+
+.slide-confirm.is-completed .slide-confirm-progress {
+  background: #244b3a;
+}
+
+.slide-confirm-label {
+  position: relative;
+  z-index: 1;
+  color: #52677d;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.slide-confirm.is-completed .slide-confirm-label {
+  color: #c8f1d8;
+}
+
+.slide-confirm-thumb {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 46px;
+  border-radius: 7px;
+  background: #477fb8;
+  color: white;
+  box-shadow: 0 3px 8px #00000020;
+  pointer-events: none;
+}
+
+.slide-confirm.is-completed .slide-confirm-thumb {
+  background: #3d7258;
+}
+
+.payment-slider-block > p {
+  margin: 11px 0 0;
   color: #8292a4;
   font-size: 9px;
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -323,7 +414,10 @@
   line-height: 1.6;
 }
 
-/* Submitted state */
+/* --------------------------------
+   Payment submitted / pending
+-------------------------------- */
+
 .payment-pending {
   margin-top: 22px;
   padding: 24px 18px;
@@ -352,7 +446,7 @@
 }
 
 .payment-pending h3 {
-  margin: 9px 0 7px;
+  margin: 12px 0 7px;
   color: #f0f5f2;
   font-size: 20px;
 }
@@ -407,7 +501,68 @@
   text-align: left;
 }
 
-/* Promise toast */
+/* --------------------------------
+   Split-flap text
+-------------------------------- */
+
+.split-flap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  margin: 22px 0 10px;
+  perspective: 500px;
+}
+
+.split-flap-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 19px;
+  height: 31px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: 1px solid #344a3e;
+  border-radius: 3px;
+  background: linear-gradient(#293b32 49%, #17271f 50%);
+  color: #e4f4e9;
+  font-family: 'Courier New', monospace;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 3px 6px #00000035;
+  transform-origin: center center;
+  animation: flapIn 550ms cubic-bezier(.2, .7, .2, 1) both;
+}
+
+.split-flap-tile.space {
+  min-width: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+@keyframes flapIn {
+  0% {
+    opacity: .25;
+    transform: rotateX(-85deg);
+  }
+  55% {
+    opacity: 1;
+    transform: rotateX(12deg);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0deg);
+  }
+}
+
+/* --------------------------------
+   Promise toast
+-------------------------------- */
+
 .promise-toast {
   position: fixed;
   z-index: 100;
@@ -473,7 +628,10 @@
   cursor: pointer;
 }
 
-/* Dark theme */
+/* --------------------------------
+   Dark theme
+-------------------------------- */
+
 html[data-theme='dark'] .upi-details,
 html[data-theme='dark'] .payment-slider-block {
   background: #202a36;
@@ -503,7 +661,7 @@ html[data-theme='dark'] .transaction-input::placeholder {
   color: #8290a1;
 }
 
-html[data-theme='dark'] .payment-slider-block p {
+html[data-theme='dark'] .payment-slider-block > p {
   color: #9aa8b9;
 }
 
@@ -511,7 +669,31 @@ html[data-theme='dark'] .payment-disclaimer {
   color: #c4a979;
 }
 
-/* Mobile */
+html[data-theme='dark'] .slide-confirm {
+  background: #293746;
+  border-color: #46576b;
+}
+
+html[data-theme='dark'] .slide-confirm-progress {
+  background: #344c65;
+}
+
+html[data-theme='dark'] .slide-confirm-label {
+  color: #d6e2ef;
+}
+
+html[data-theme='dark'] .slide-confirm.is-completed {
+  background: #244b3a;
+}
+
+html[data-theme='dark'] .slide-confirm.is-completed .slide-confirm-progress {
+  background: #244b3a;
+}
+
+/* --------------------------------
+   Mobile
+-------------------------------- */
+
 @media (max-width: 480px) {
   .payment-card-face {
     padding: 17px;
@@ -534,11 +716,31 @@ html[data-theme='dark'] .payment-disclaimer {
     right: 16px;
     bottom: 16px;
   }
+
+  .split-flap {
+    gap: 2px;
+  }
+
+  .split-flap-tile {
+    min-width: 16px;
+    height: 27px;
+    padding: 0 3px;
+    font-size: 14px;
+  }
+
+  .split-flap-tile.space {
+    min-width: 6px;
+  }
 }
+
+/* --------------------------------
+   Reduced motion accessibility
+-------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
   .step-enter,
-  .promise-toast {
+  .promise-toast,
+  .split-flap-tile {
     animation: none;
   }
 
