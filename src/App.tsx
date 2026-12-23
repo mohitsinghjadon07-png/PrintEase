@@ -103,6 +103,150 @@ async function detectPages(file: File): Promise<number> {
   throw new Error('Unsupported file format')
 }
 
+/* Slide-to-confirm interaction */
+function SlideToConfirm({
+  onConfirm,
+  disabled = false
+}: {
+  onConfirm: () => void
+  disabled?: boolean
+}) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  const pointerRef = useRef<number | null>(null)
+  const positionRef = useRef(0)
+  const draggingRef = useRef(false)
+
+  const [position, setPosition] = useState(0)
+  const [completed, setCompleted] = useState(false)
+
+  const updatePosition = (next: number) => {
+    const clamped = Math.max(0, Math.min(100, next))
+    positionRef.current = clamped
+    setPosition(clamped)
+  }
+
+  const getPosition = (clientX: number) => {
+    const track = trackRef.current
+    if (!track) return 0
+
+    const rect = track.getBoundingClientRect()
+    const thumbSize = 48
+    const usableWidth = rect.width - thumbSize
+
+    if (usableWidth <= 0) return 0
+
+    return ((clientX - rect.left - thumbSize / 2) / usableWidth) * 100
+  }
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled || completed) return
+
+    pointerRef.current = event.pointerId
+    draggingRef.current = true
+    event.currentTarget.setPointerCapture(event.pointerId)
+
+    updatePosition(getPosition(event.clientX))
+  }
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || pointerRef.current !== event.pointerId) return
+
+    updatePosition(getPosition(event.clientX))
+  }
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || pointerRef.current !== event.pointerId) return
+
+    draggingRef.current = false
+    pointerRef.current = null
+
+    if (positionRef.current >= 88) {
+      updatePosition(100)
+      setCompleted(true)
+      onConfirm()
+    } else {
+      updatePosition(0)
+    }
+  }
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || completed) return
+
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      updatePosition(Math.min(100, positionRef.current + 20))
+    }
+
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      updatePosition(Math.max(0, positionRef.current - 20))
+    }
+
+    if (event.key === 'Enter' && positionRef.current >= 80) {
+      setCompleted(true)
+      updatePosition(100)
+      onConfirm()
+    }
+  }
+
+  return (
+    <div
+      ref={trackRef}
+      className={`slide-confirm ${disabled ? 'is-disabled' : ''} ${completed ? 'is-completed' : ''}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onKeyDown={handleKeyDown}
+      role="slider"
+      tabIndex={disabled || completed ? -1 : 0}
+      aria-label="Slide to confirm payment details"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(position)}
+      aria-disabled={disabled}
+    >
+      <div
+        className="slide-confirm-progress"
+        style={{ width: `calc(${position}% + 24px)` }}
+      />
+
+      <span className="slide-confirm-label">
+        {completed
+          ? 'Details submitted'
+          : disabled
+            ? 'Enter transaction ID first'
+            : 'Slide to confirm your payment'}
+      </span>
+
+      <span
+        className="slide-confirm-thumb"
+        style={{ left: `calc(${position}% - ${position * 0.48}px)` }}
+      >
+        {completed ? <Check size={20} /> : <ArrowRight size={20} />}
+      </span>
+    </div>
+  )
+}
+
+/* Split-flap display */
+function SplitFlapText({ text }: { text: string }) {
+  return (
+    <div className="split-flap" aria-label={text}>
+      {Array.from(text).map((character, index) => (
+        <span
+          className={`split-flap-tile ${character === ' ' ? 'space' : ''}`}
+          key={`${character}-${index}`}
+          style={{ animationDelay: `${index * 65}ms` }}
+          aria-hidden="true"
+        >
+          {character === ' ' ? '\u00A0' : character}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 export default function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadRequest = useRef(0)
@@ -126,7 +270,6 @@ export default function App() {
 
   const [cardFlipped, setCardFlipped] = useState(false)
   const [transactionId, setTransactionId] = useState('')
-  const [slideValue, setSlideValue] = useState(0)
   const [paymentSubmitted, setPaymentSubmitted] = useState(false)
 
   const total = useMemo(() => {
@@ -269,12 +412,10 @@ export default function App() {
     if (transactionId.trim().length < 6) {
       setError('Enter a valid transaction ID or UTR after paying.')
       setToast({ type: 'error', message: 'Transaction ID is required' })
-      setSlideValue(0)
       return
     }
 
     setPaymentSubmitted(true)
-    setSlideValue(100)
     setError('')
     setToast({
       type: 'success',
@@ -291,7 +432,6 @@ export default function App() {
     setFinish('none')
     setCardFlipped(false)
     setTransactionId('')
-    setSlideValue(0)
     setPaymentSubmitted(false)
     setToast(null)
   }
@@ -633,7 +773,7 @@ export default function App() {
             <div className="section-heading">
               <div>
                 <span className="eyebrow">STEP 04</span>
-                <h2>{paymentSubmitted ? 'Payment submitted' : 'Review and pay'}</h2>
+                <h2>{paymentSubmitted ? 'Payment details submitted' : 'Review and pay'}</h2>
               </div>
               {paymentSubmitted ? (
                 <ShieldCheck className="heading-icon" />
@@ -756,10 +896,7 @@ export default function App() {
                   </button>
                 </div>
 
-                <a
-                  className="open-upi-link"
-                  href={upiLink}
-                >
+                <a className="open-upi-link" href={upiLink}>
                   <Smartphone size={16} />
                   Open UPI app on this device
                   <ArrowRight size={15} />
@@ -773,6 +910,7 @@ export default function App() {
                 <label className="field-title transaction-label">
                   TRANSACTION ID / UTR
                 </label>
+
                 <input
                   className="transaction-input"
                   type="text"
@@ -786,27 +924,17 @@ export default function App() {
                 <div className="payment-slider-block">
                   <div className="payment-slider-label">
                     <span>Confirm your payment</span>
-                    <span>{slideValue}%</span>
+                    <span>SLIDE</span>
                   </div>
 
-                  <input
-                    className="payment-slider"
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={slideValue}
-                    onChange={event => {
-                      const value = Number(event.target.value)
-                      setSlideValue(value)
-
-                      if (value === 100) {
-                        submitPayment()
-                      }
-                    }}
-                    aria-label="Slide to confirm your payment"
+                  <SlideToConfirm
+                    onConfirm={submitPayment}
+                    disabled={transactionId.trim().length < 6}
                   />
 
-                  <p>Slide fully to submit your payment details.</p>
+                  <p>
+                    Slide the control fully to submit your transaction details.
+                  </p>
                 </div>
 
                 <p className="payment-disclaimer">
@@ -819,23 +947,32 @@ export default function App() {
                 <div className="pending-icon">
                   <ShieldCheck size={28} />
                 </div>
-                <span className="pending-status">PAYMENT SUBMITTED</span>
+
+                <span className="pending-status">DETAILS SUBMITTED</span>
+
+                <SplitFlapText text="PAYMENT RECEIVED" />
+
                 <h3>Verification pending</h3>
+
                 <p>
-                  Your transaction reference has been recorded for the shop
+                  Your transaction reference has been submitted for the shop
                   to verify.
                 </p>
+
                 <div className="pending-reference">
                   <small>TRANSACTION ID / UTR</small>
                   <strong>{transactionId}</strong>
                 </div>
+
                 <div className="pending-total">
                   <span>Order amount</span>
                   <strong>{money(total)}</strong>
                 </div>
+
                 <p className="payment-disclaimer">
-                  This is not a confirmed payment receipt. The shop must
-                  verify the payment before processing your order.
+                  This is a submission acknowledgment, not a verified payment
+                  receipt. The shop must verify the payment before processing
+                  your order.
                 </p>
               </div>
             )}
