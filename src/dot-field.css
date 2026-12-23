@@ -1,0 +1,55 @@
+
+/* Interactive background canvas */
+
+.dot-field-canvas {
+  position: fixed;
+  inset: 0;
+
+  width: 100%;
+  height: 100%;
+
+  display: block;
+
+  z-index: 0;
+  pointer-events: none;
+
+  opacity: 0.85;
+}
+
+/* Keep the actual PrintEase interface above the background */
+
+.site-shell {
+  position: relative;
+  z-index: 1;
+}
+
+/* Matte surface for the main order panel */
+
+.order-card {
+  background: rgba(255, 255, 255, 0.94);
+
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Background colour */
+
+body {
+  background: #f5f4ef;
+}
+
+/* Mobile optimisation */
+
+@media (max-width: 650px) {
+  .dot-field-canvas {
+    opacity: 0.65;
+  }
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .dot-field-canvas {
+    opacity: 0.45;
+  }
+}
