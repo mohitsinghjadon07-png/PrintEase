@@ -26,7 +26,6 @@ export default function DotField() {
     let width = 0
     let height = 0
     let dpr = 1
-    let frame = 0
     let animationId = 0
     let lastFrame = 0
 
@@ -37,8 +36,6 @@ export default function DotField() {
     }
 
     const resize = () => {
-      const rect = canvas.getBoundingClientRect()
-
       width = window.innerWidth
       height = window.innerHeight
       dpr = Math.min(window.devicePixelRatio || 1, 1.5)
@@ -46,7 +43,11 @@ export default function DotField() {
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
 
+      canvas.style.width = `${width}px`
+      canvas.style.height = `${height}px`
+
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
       draw(performance.now())
     }
 
@@ -69,7 +70,6 @@ export default function DotField() {
           let radius = 0.8 + (wave + 1) * 0.65
           let opacity = 0.12 + (wave + 1) * 0.055
 
-          // Gentle movement around the pointer.
           if (pointer.active && !reduceMotion) {
             const dx = x - pointer.x
             const dy = y - pointer.y
@@ -80,19 +80,22 @@ export default function DotField() {
             opacity += influence * 0.12
           }
 
-          // Expanding click ripples.
           for (const ripple of ripples) {
             const age = (now - ripple.start) / 1000
             const ringRadius = age * 250
+
             const distance = Math.hypot(
               x - ripple.x,
               y - ripple.y
             )
 
-            const difference = Math.abs(distance - ringRadius)
+            const difference = Math.abs(
+              distance - ringRadius
+            )
 
             if (age < 1.4 && difference < 24) {
-              const strength = (1 - age / 1.4) *
+              const strength =
+                (1 - age / 1.4) *
                 (1 - difference / 24)
 
               radius += strength * 2.2
@@ -102,12 +105,16 @@ export default function DotField() {
 
           ctx.beginPath()
           ctx.arc(x, y, radius, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(76, 105, 126, ${Math.min(opacity, 0.42)})`
+
+          ctx.fillStyle = `rgba(76, 105, 126, ${Math.min(
+            opacity,
+            0.42
+          )})`
+
           ctx.fill()
         }
       }
 
-      // Remove expired ripples.
       for (let i = ripples.length - 1; i >= 0; i--) {
         if (now - ripples[i].start > 1400) {
           ripples.splice(i, 1)
@@ -118,7 +125,6 @@ export default function DotField() {
     const animate = (now: number) => {
       animationId = requestAnimationFrame(animate)
 
-      // Limit rendering to approximately 30 FPS.
       if (now - lastFrame < 33) return
 
       lastFrame = now
