@@ -1,5 +1,5 @@
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,17 +13,26 @@ import {
   Minus,
   Plus,
   CreditCard,
-  LoaderCircle
+  LoaderCircle,
+  RotateCw,
+  ShieldCheck,
+  Smartphone,
+  Copy
 } from 'lucide-react'
 
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { renderAsync } from 'docx-preview'
 
+import './payment-ui.css'
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
 type Mode = 'bw' | 'colour'
 type Finish = 'none' | 'lamination' | 'spiral'
+type ToastType = 'loading' | 'success' | 'error'
+
+const UPI_ID = '8518081151@ybl'
 
 const rates: Record<Mode, number> = {
   bw: 2,
@@ -44,7 +53,6 @@ async function detectPages(file: File): Promise<number> {
   const extension = getExtension(file)
   const buffer = await file.arrayBuffer()
 
-  // PDF: Detect the actual number of pages.
   if (extension === 'pdf') {
     const pdf = await pdfjsLib.getDocument({
       data: new Uint8Array(buffer)
@@ -57,7 +65,6 @@ async function detectPages(file: File): Promise<number> {
     }
   }
 
-  // DOCX: Estimate pages using browser rendering.
   if (extension === 'docx') {
     const container = document.createElement('div')
 
@@ -66,26 +73,18 @@ async function detectPages(file: File): Promise<number> {
     container.style.top = '0'
     container.style.width = '900px'
     container.style.visibility = 'hidden'
-    container.style.pointerEvents = 'none'
 
     document.body.appendChild(container)
 
     try {
-      await renderAsync(
-        buffer,
-        container,
-        undefined,
-        {
-          className: 'docx-preview',
-          inWrapper: true,
-          breakPages: true,
-          ignoreLastRenderedPageBreak: false
-        }
-      )
+      await renderAsync(buffer, container, undefined, {
+        className: 'docx-preview',
+        inWrapper: true,
+        breakPages: true,
+        ignoreLastRenderedPageBreak: false
+      })
 
-      const count = container.querySelectorAll(
-        'section.docx'
-      ).length
+      const count = container.querySelectorAll('section.docx').length
 
       if (count < 1) {
         throw new Error('Could not detect DOCX pages')
@@ -97,14 +96,11 @@ async function detectPages(file: File): Promise<number> {
     }
   }
 
-  // Image files count as one page.
   if (['jpg', 'jpeg', 'png', 'webp'].includes(extension)) {
     return 1
   }
 
-  throw new Error(
-    'Unsupported file. Please upload PDF, DOCX, JPG, PNG or WEBP.'
-  )
+  throw new Error('Unsupported file format')
 }
 
 export default function App() {
@@ -118,9 +114,20 @@ export default function App() {
   const [pages, setPages] = useState(1)
   const [copies, setCopies] = useState(1)
   const [finish, setFinish] = useState<Finish>('none')
+
   const [error, setError] = useState('')
   const [isReading, setIsReading] = useState(false)
   const [pageNote, setPageNote] = useState('')
+
+  const [toast, setToast] = useState<{
+    type: ToastType
+    message: string
+  } | null>(null)
+
+  const [cardFlipped, setCardFlipped] = useState(false)
+  const [transactionId, setTransactionId] = useState('')
+  const [slideValue, setSlideValue] = useState(0)
+  const [paymentSubmitted, setPaymentSubmitted] = useState(false)
 
   const total = useMemo(() => {
     const printCost = pages * copies * rates[mode]
@@ -135,30 +142,51 @@ export default function App() {
     return printCost + finishingCost
   }, [pages, copies, mode, finish])
 
+  const upiLink = useMemo(() => {
+    const params = new URLSearchParams({
+      pa: UPI_ID,
+      pn: 'PrintEase',
+      am: total.toFixed(2),
+      cu: 'INR',
+      tn: 'PrintEase Print Order'
+    })
+
+    return `upi://pay?${params.toString()}`
+  }, [total])
+
+  const qrImage = useMemo(
+    () =>
+      `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=12&data=${encodeURIComponent(upiLink)}`,
+    [upiLink]
+  )
+
+  useEffect(() => {
+    if (!toast) return
+
+    const timer = window.setTimeout(() => {
+      setToast(null)
+    }, toast.type === 'loading' ? 10000 : 3500)
+
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
   const pickFile = async (picked?: File) => {
     if (!picked) return
 
     const currentRequest = ++uploadRequest.current
     const extension = getExtension(picked)
 
-    const allowedExtensions = [
-      'pdf',
-      'docx',
-      'jpg',
-      'jpeg',
-      'png',
-      'webp'
-    ]
+    const allowed = ['pdf', 'docx', 'jpg', 'jpeg', 'png', 'webp']
 
-    if (!allowedExtensions.includes(extension)) {
-      setError(
-        'Unsupported file. Upload PDF, DOCX, JPG, PNG or WEBP.'
-      )
+    if (!allowed.includes(extension)) {
+      setError('Unsupported file. Upload PDF, DOCX, JPG, PNG or WEBP.')
+      setToast({ type: 'error', message: 'Unsupported file format' })
       return
     }
 
     if (picked.size > 20 * 1024 * 1024) {
       setError('File must be smaller than 20 MB.')
+      setToast({ type: 'error', message: 'File exceeds 20 MB' })
       return
     }
 
@@ -172,6 +200,7 @@ export default function App() {
     setFile(null)
     setPages(1)
     setPageNote('')
+    setToast({ type: 'loading', message: 'Reading your document...' })
 
     try {
       const detectedCount = await detectPages(picked)
@@ -182,23 +211,18 @@ export default function App() {
       setPages(detectedCount)
 
       if (extension === 'docx') {
-        setPageNote(
-          'DOCX page count is based on browser rendering. Final pagination may vary.'
-        )
+        setPageNote('DOCX page count is estimated from browser rendering.')
       } else if (extension === 'pdf') {
-        setPageNote(
-          'PDF page count detected from the original file.'
-        )
+        setPageNote('PDF page count detected from the original document.')
       } else {
         setPageNote('Image file counted as one page.')
       }
-    } catch (err) {
-      console.error('Document reading error:', err)
 
+      setToast({ type: 'success', message: 'Document ready for printing' })
+    } catch {
       if (currentRequest === uploadRequest.current) {
-        setError(
-          'Could not read this document. Please try another file.'
-        )
+        setError('Could not read this document. Please try another file.')
+        setToast({ type: 'error', message: 'Could not read document' })
       }
     } finally {
       if (currentRequest === uploadRequest.current) {
@@ -238,9 +262,24 @@ export default function App() {
   }
 
   const updateCopies = (delta: number) => {
-    setCopies(current =>
-      Math.max(1, Math.min(99, current + delta))
-    )
+    setCopies(current => Math.max(1, Math.min(99, current + delta)))
+  }
+
+  const submitPayment = () => {
+    if (transactionId.trim().length < 6) {
+      setError('Enter a valid transaction ID or UTR after paying.')
+      setToast({ type: 'error', message: 'Transaction ID is required' })
+      setSlideValue(0)
+      return
+    }
+
+    setPaymentSubmitted(true)
+    setSlideValue(100)
+    setError('')
+    setToast({
+      type: 'success',
+      message: 'Payment details submitted for verification'
+    })
   }
 
   const newOrder = () => {
@@ -250,6 +289,20 @@ export default function App() {
     setSides('single')
     setCopies(1)
     setFinish('none')
+    setCardFlipped(false)
+    setTransactionId('')
+    setSlideValue(0)
+    setPaymentSubmitted(false)
+    setToast(null)
+  }
+
+  const copyUpi = async () => {
+    try {
+      await navigator.clipboard.writeText(UPI_ID)
+      setToast({ type: 'success', message: 'UPI ID copied' })
+    } catch {
+      setToast({ type: 'error', message: 'Could not copy UPI ID' })
+    }
   }
 
   return (
@@ -259,7 +312,7 @@ export default function App() {
           <span className="brand-icon">
             <Printer size={19} />
           </span>
-          <span>Photocopy</span>
+          <span>PrintEase</span>
         </a>
 
         <span className="top-note">
@@ -292,12 +345,12 @@ export default function App() {
       </section>
 
       <div className="progress-wrap">
-        {['Upload', 'Print setup', 'Finishing', 'Summary'].map(
+        {['Upload', 'Print setup', 'Finishing', 'Payment'].map(
           (label, index) => (
             <div
               className={`progress-step ${
                 step >= index ? 'active' : ''
-              }`}
+              } ${step === index ? 'current' : ''}`}
               key={label}
             >
               <span>
@@ -310,10 +363,8 @@ export default function App() {
       </div>
 
       <section className="order-card">
-        {/* STEP 1: UPLOAD */}
-
         {step === 0 && (
-          <div className="step-content">
+          <div className="step-content step-enter" key="upload">
             <div className="section-heading">
               <div>
                 <span className="eyebrow">STEP 01</span>
@@ -329,9 +380,7 @@ export default function App() {
             {!file ? (
               <button
                 type="button"
-                className={`upload-zone ${
-                  isReading ? 'uploading' : ''
-                }`}
+                className={`upload-zone ${isReading ? 'uploading' : ''}`}
                 onClick={() => fileInput.current?.click()}
                 onDragOver={event => event.preventDefault()}
                 onDrop={event => {
@@ -349,9 +398,7 @@ export default function App() {
                 </span>
 
                 <strong>
-                  {isReading
-                    ? 'Reading your document...'
-                    : 'Choose a file to upload'}
+                  {isReading ? 'Reading your document...' : 'Choose a file to upload'}
                 </strong>
 
                 <span>
@@ -360,16 +407,12 @@ export default function App() {
                     : 'or drag and drop it here'}
                 </span>
 
-                <small>
-                  PDF, DOCX, JPG, PNG, WEBP · Maximum 20 MB
-                </small>
+                <small>PDF, DOCX, JPG, PNG, WEBP · Maximum 20 MB</small>
               </button>
             ) : (
               <div className="file-row">
                 <span className="file-icon">
-                  {['jpg', 'jpeg', 'png', 'webp'].includes(
-                    getExtension(file)
-                  ) ? (
+                  {['jpg', 'jpeg', 'png', 'webp'].includes(getExtension(file)) ? (
                     <ImageIcon />
                   ) : (
                     <FileText />
@@ -378,9 +421,7 @@ export default function App() {
 
                 <div className="file-meta">
                   <strong>{file.name}</strong>
-                  <small>
-                    {(file.size / 1024 / 1024).toFixed(2)} MB
-                  </small>
+                  <small>{(file.size / 1024 / 1024).toFixed(2)} MB</small>
                 </div>
 
                 <button
@@ -414,10 +455,8 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 2: PRINT SETTINGS */}
-
         {step === 1 && (
-          <div className="step-content">
+          <div className="step-content step-enter" key="settings">
             <div className="section-heading">
               <div>
                 <span className="eyebrow">STEP 02</span>
@@ -436,30 +475,22 @@ export default function App() {
               </div>
               <div>
                 <small>DETECTED PAGES</small>
-                <strong>
-                  {pages} {pages === 1 ? 'Page' : 'Pages'}
-                </strong>
+                <strong>{pages} {pages === 1 ? 'Page' : 'Pages'}</strong>
               </div>
               <Check className="detected-check" size={18} />
             </div>
 
-            {pageNote && (
-              <p className="page-note">{pageNote}</p>
-            )}
+            {pageNote && <p className="page-note">{pageNote}</p>}
 
             <label className="field-title">PRINT COLOUR</label>
 
             <div className="choice-grid two">
               <button
                 type="button"
-                className={`choice-card ${
-                  mode === 'bw' ? 'selected' : ''
-                }`}
+                className={`choice-card ${mode === 'bw' ? 'selected' : ''}`}
                 onClick={() => setMode('bw')}
               >
-                <span className="choice-symbol monochrome">
-                  B/W
-                </span>
+                <span className="choice-symbol monochrome">B/W</span>
                 <span>
                   <b>Black &amp; white</b>
                   <small>₹2 per page</small>
@@ -469,15 +500,11 @@ export default function App() {
 
               <button
                 type="button"
-                className={`choice-card ${
-                  mode === 'colour' ? 'selected' : ''
-                }`}
+                className={`choice-card ${mode === 'colour' ? 'selected' : ''}`}
                 onClick={() => setMode('colour')}
               >
                 <span className="choice-symbol colour-symbol">
-                  <i />
-                  <i />
-                  <i />
+                  <i /><i /><i />
                 </span>
                 <span>
                   <b>Colour</b>
@@ -487,16 +514,12 @@ export default function App() {
               </button>
             </div>
 
-            <label className="field-title spaced">
-              PRINT SIDES
-            </label>
+            <label className="field-title spaced">PRINT SIDES</label>
 
             <div className="choice-grid two">
               <button
                 type="button"
-                className={`choice-card ${
-                  sides === 'single' ? 'selected' : ''
-                }`}
+                className={`choice-card ${sides === 'single' ? 'selected' : ''}`}
                 onClick={() => setSides('single')}
               >
                 <span className="side-icon">1</span>
@@ -509,9 +532,7 @@ export default function App() {
 
               <button
                 type="button"
-                className={`choice-card ${
-                  sides === 'double' ? 'selected' : ''
-                }`}
+                className={`choice-card ${sides === 'double' ? 'selected' : ''}`}
                 onClick={() => setSides('double')}
               >
                 <span className="side-icon double">2</span>
@@ -526,27 +547,15 @@ export default function App() {
             <div className="copies-field">
               <div>
                 <label className="field-title">COPIES</label>
-                <p className="copies-help">
-                  Number of sets to print
-                </p>
+                <p className="copies-help">Number of sets to print</p>
               </div>
 
               <div className="stepper">
-                <button
-                  type="button"
-                  onClick={() => updateCopies(-1)}
-                  aria-label="Decrease copies"
-                >
+                <button type="button" onClick={() => updateCopies(-1)} aria-label="Decrease copies">
                   <Minus size={15} />
                 </button>
-
                 <strong>{copies}</strong>
-
-                <button
-                  type="button"
-                  onClick={() => updateCopies(1)}
-                  aria-label="Increase copies"
-                >
+                <button type="button" onClick={() => updateCopies(1)} aria-label="Increase copies">
                   <Plus size={15} />
                 </button>
               </div>
@@ -554,10 +563,8 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 3: FINISHING */}
-
         {step === 2 && (
-          <div className="step-content">
+          <div className="step-content step-enter" key="finishing">
             <div className="section-heading">
               <div>
                 <span className="eyebrow">STEP 03</span>
@@ -573,9 +580,7 @@ export default function App() {
             <div className="finish-options">
               <button
                 type="button"
-                className={`finish-option ${
-                  finish === 'none' ? 'selected' : ''
-                }`}
+                className={`finish-option ${finish === 'none' ? 'selected' : ''}`}
                 onClick={() => setFinish('none')}
               >
                 <span className="finish-illustration">—</span>
@@ -589,14 +594,10 @@ export default function App() {
 
               <button
                 type="button"
-                className={`finish-option ${
-                  finish === 'lamination' ? 'selected' : ''
-                }`}
+                className={`finish-option ${finish === 'lamination' ? 'selected' : ''}`}
                 onClick={() => setFinish('lamination')}
               >
-                <span className="finish-illustration">
-                  <Layers size={22} />
-                </span>
+                <span className="finish-illustration"><Layers size={22} /></span>
                 <span>
                   <b>Lamination</b>
                   <small>Protective document finish</small>
@@ -607,9 +608,7 @@ export default function App() {
 
               <button
                 type="button"
-                className={`finish-option ${
-                  finish === 'spiral' ? 'selected' : ''
-                }`}
+                className={`finish-option ${finish === 'spiral' ? 'selected' : ''}`}
                 onClick={() => setFinish('spiral')}
               >
                 <span className="finish-illustration">▤</span>
@@ -629,62 +628,51 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 4: SUMMARY */}
-
         {step === 3 && (
-          <div className="step-content">
+          <div className="step-content step-enter" key="payment">
             <div className="section-heading">
               <div>
                 <span className="eyebrow">STEP 04</span>
-                <h2>Review your order</h2>
+                <h2>{paymentSubmitted ? 'Payment submitted' : 'Review and pay'}</h2>
               </div>
-              <Check className="heading-icon" />
+              {paymentSubmitted ? (
+                <ShieldCheck className="heading-icon" />
+              ) : (
+                <CreditCard className="heading-icon" />
+              )}
             </div>
 
             <p className="supporting">
-              Check your order and estimated bill.
+              {paymentSubmitted
+                ? 'Your payment details have been submitted to the shop.'
+                : 'Review your bill and scan the QR code to pay.'}
             </p>
 
             <div className="summary-file">
               <FileText />
-
               <div>
                 <b>{file?.name}</b>
-                <small>
-                  {file
-                    ? `${(file.size / 1024 / 1024).toFixed(2)} MB`
-                    : ''}
-                </small>
+                <small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : ''}</small>
               </div>
             </div>
 
             <div className="summary-lines">
               <div>
                 <span>Print type</span>
-                <b>
-                  {mode === 'bw' ? 'Black & white' : 'Colour'}
-                </b>
+                <b>{mode === 'bw' ? 'Black & white' : 'Colour'}</b>
               </div>
-
               <div>
                 <span>Print sides</span>
-                <b>
-                  {sides === 'single'
-                    ? 'Single-sided'
-                    : 'Double-sided'}
-                </b>
+                <b>{sides === 'single' ? 'Single-sided' : 'Double-sided'}</b>
               </div>
-
               <div>
-                <span>Detected pages</span>
+                <span>Pages</span>
                 <b>{pages}</b>
               </div>
-
               <div>
                 <span>Copies</span>
                 <b>{copies}</b>
               </div>
-
               <div>
                 <span>Finishing</span>
                 <b>
@@ -698,23 +686,159 @@ export default function App() {
             </div>
 
             <div className="bill-total">
-              <span>Estimated total</span>
+              <span>Total to pay</span>
               <strong>{money(total)}</strong>
             </div>
 
-            <p className="note">
-              Demo estimate only. No payment is collected and no
-              document is sent to the shop yet.
-            </p>
+            {!paymentSubmitted ? (
+              <>
+                <div className="payment-card-wrap">
+                  <div
+                    className={`payment-flip-card ${cardFlipped ? 'flipped' : ''}`}
+                  >
+                    <div className="payment-card-face payment-card-front">
+                      <div className="payment-card-top">
+                        <span>PRINT EASE / PAYMENT</span>
+                        <CreditCard size={22} />
+                      </div>
 
-            <button
-              type="button"
-              className="payment-placeholder"
-              disabled
-            >
-              <CreditCard size={17} />
-              Payment integration not connected
-            </button>
+                      <div className="payment-card-amount">
+                        <small>AMOUNT DUE</small>
+                        <strong>{money(total)}</strong>
+                      </div>
+
+                      <div className="payment-card-bottom">
+                        <span>UPI PAYMENT</span>
+                        <span>INR · INDIA</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="flip-card-action"
+                        onClick={() => setCardFlipped(true)}
+                      >
+                        Show payment QR <RotateCw size={14} />
+                      </button>
+                    </div>
+
+                    <div className="payment-card-face payment-card-back">
+                      <div className="payment-card-top">
+                        <span>SCAN TO PAY</span>
+                        <span className="upi-mark">UPI</span>
+                      </div>
+
+                      <img
+                        className="payment-qr"
+                        src={qrImage}
+                        alt="UPI payment QR code"
+                      />
+
+                      <div className="payment-card-back-bottom">
+                        <span>{money(total)}</span>
+                        <button
+                          type="button"
+                          onClick={() => setCardFlipped(false)}
+                        >
+                          Flip back <RotateCw size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="upi-details">
+                  <div>
+                    <small>PAY TO UPI ID</small>
+                    <strong>{UPI_ID}</strong>
+                  </div>
+                  <button type="button" onClick={() => void copyUpi()} aria-label="Copy UPI ID">
+                    <Copy size={15} /> Copy
+                  </button>
+                </div>
+
+                <a
+                  className="open-upi-link"
+                  href={upiLink}
+                >
+                  <Smartphone size={16} />
+                  Open UPI app on this device
+                  <ArrowRight size={15} />
+                </a>
+
+                <p className="payment-instruction">
+                  Scan the QR code, complete the payment, then enter the
+                  transaction ID shown by your UPI app.
+                </p>
+
+                <label className="field-title transaction-label">
+                  TRANSACTION ID / UTR
+                </label>
+                <input
+                  className="transaction-input"
+                  type="text"
+                  value={transactionId}
+                  onChange={event => setTransactionId(event.target.value)}
+                  placeholder="Enter payment reference after paying"
+                  maxLength={40}
+                  autoComplete="off"
+                />
+
+                <div className="payment-slider-block">
+                  <div className="payment-slider-label">
+                    <span>Confirm your payment</span>
+                    <span>{slideValue}%</span>
+                  </div>
+
+                  <input
+                    className="payment-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={slideValue}
+                    onChange={event => {
+                      const value = Number(event.target.value)
+                      setSlideValue(value)
+
+                      if (value === 100) {
+                        submitPayment()
+                      }
+                    }}
+                    aria-label="Slide to confirm your payment"
+                  />
+
+                  <p>Slide fully to submit your payment details.</p>
+                </div>
+
+                <p className="payment-disclaimer">
+                  This demo does not verify bank transactions. The shop must
+                  verify the transaction ID before marking the order as paid.
+                </p>
+              </>
+            ) : (
+              <div className="payment-pending">
+                <div className="pending-icon">
+                  <ShieldCheck size={28} />
+                </div>
+                <span className="pending-status">PAYMENT SUBMITTED</span>
+                <h3>Verification pending</h3>
+                <p>
+                  Your transaction reference has been recorded for the shop
+                  to verify.
+                </p>
+                <div className="pending-reference">
+                  <small>TRANSACTION ID / UTR</small>
+                  <strong>{transactionId}</strong>
+                </div>
+                <div className="pending-total">
+                  <span>Order amount</span>
+                  <strong>{money(total)}</strong>
+                </div>
+                <p className="payment-disclaimer">
+                  This is not a confirmed payment receipt. The shop must
+                  verify the payment before processing your order.
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -725,12 +849,8 @@ export default function App() {
         )}
 
         <div className="card-actions">
-          {step > 0 ? (
-            <button
-              type="button"
-              className="back-button"
-              onClick={back}
-            >
+          {step > 0 && !paymentSubmitted ? (
+            <button type="button" className="back-button" onClick={back}>
               <ArrowLeft size={16} />
               Back
             </button>
@@ -747,22 +867,36 @@ export default function App() {
             >
               Continue <ArrowRight size={16} />
             </button>
-          ) : (
-            <button
-              type="button"
-              className="next-button"
-              onClick={newOrder}
-            >
+          ) : paymentSubmitted ? (
+            <button type="button" className="next-button" onClick={newOrder}>
               New order <ArrowRight size={16} />
             </button>
-          )}
+          ) : null}
         </div>
       </section>
 
       <footer>
-        <span className="footer-brand">Photocopy</span>
-        <span>Print order interface</span>
+        <span className="footer-brand">PrintEase</span>
+        <span>Document printing made simpler</span>
       </footer>
+
+      {toast && (
+        <div className={`promise-toast toast-${toast.type}`} role="status">
+          <span className="toast-icon">
+            {toast.type === 'loading' ? (
+              <LoaderCircle className="spin" size={18} />
+            ) : toast.type === 'success' ? (
+              <Check size={18} />
+            ) : (
+              <X size={18} />
+            )}
+          </span>
+          <span>{toast.message}</span>
+          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss notification">
+            <X size={15} />
+          </button>
+        </div>
+      )}
     </main>
   )
 }
